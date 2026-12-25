@@ -141,11 +141,14 @@ final class TaskbarModel: ObservableObject {
         guard !scanning else { rescan = true; return }
         scanning = true
         let apps = regularApps()
-        windowEvents.watch(apps.map(\.processIdentifier))
-        WindowScanner.scan(apps.map(\.processIdentifier)) { [weak self] results, badges in
+        let pids = apps.map(\.processIdentifier)
+        WindowScanner.scan(pids) { [weak self] results, badges in
             guard let self else { return }
             self.scanning = false
-            self.scans = results
+            // An app that didn't answer keeps its last scan.
+            self.scans = self.scans.filter { pids.contains($0.key) }.merging(results) { $1 }
+            // A window may have opened between the scan and the registration.
+            if self.windowEvents.watch(pids, answering: Set(results.keys)) { self.rescan = true }
             self.badges = badges
             if self.rescan { self.rescan = false; DispatchQueue.main.async { self.scanWindows() } }
             for app in apps { if let docs = results[app.processIdentifier]?.documents { self.onDocuments?(app, docs) } }
@@ -274,18 +277,25 @@ final class TaskbarModel: ObservableObject {
     // MARK: Actions
 
     /// Windows-like click: launch if not running, minimise (hide) if already in front, otherwise bring to front.
+    /// An app stays in front after its last window is minimised or closed: then there is nothing to hide,
+    /// and the click brings a window back.
     func click(_ item: TaskItem) {
         guard let app = item.app, !app.isTerminated else {
             if let url = item.url { Self.launch(url) }
             return
         }
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        if front == app.processIdentifier && !app.isHidden {
+        if front == app.processIdentifier && !app.isHidden && showsWindow(app) {
             app.hide()
         } else {
-            if app.isHidden { app.unhide() }
             WindowService.activate(app)
         }
+    }
+
+    /// Whether a window of the app is on screen, or on another Space.
+    private func showsWindow(_ app: NSRunningApplication) -> Bool {
+        FullScreenWatcher.windowFrames(of: app.processIdentifier).contains { $0.width >= 80 && $0.height >= 60 }
+            || (scans[app.processIdentifier]?.elsewhere ?? 0) > 0
     }
 
     nonisolated static func launch(_ url: URL) {

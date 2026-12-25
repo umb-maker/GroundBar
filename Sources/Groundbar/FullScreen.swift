@@ -61,7 +61,7 @@ final class FullScreenWatcher {
 
     /// The on-screen normal windows of an app, in global coordinates with a top-left origin (the same
     /// space as `CGDisplayBounds`). Safe on any thread.
-    nonisolated private static func windowFrames(of pid: pid_t) -> [CGRect] {
+    nonisolated static func windowFrames(of pid: pid_t) -> [CGRect] {
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         return windows.compactMap { w -> CGRect? in
             guard (w[kCGWindowOwnerPID as String] as? pid_t) == pid,

@@ -187,7 +187,7 @@ final class TaskbarController {
     }
 
     private func applyTheme(_ theme: ThemeMode) {
-        (Array(bars.values) + [flyouts.panel, previews.panel].compactMap { $0 }).forEach { $0.appearance = theme.appearance }
+        (Array(bars.values) + [flyouts.panel, previews.panel, SettingsWindow.window, WelcomeWindow.window].compactMap { $0 }).forEach { $0.appearance = theme.appearance }
     }
 
     /// Converts a rect in a bar's SwiftUI global space (top-left origin) to screen coordinates,

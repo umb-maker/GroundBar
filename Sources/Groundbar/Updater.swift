@@ -59,12 +59,15 @@ final class Updater: ObservableObject {
     /// Asks GitHub for the latest release. A user-initiated check always reports its result in Settings;
     /// an automatic one shows a notice above the bar only once per new version.
     func check(userInitiated: Bool = true) {
-        guard status != .checking else { return }
+        guard status != .checking, status != .installing else { return }
         status = .checking
         Task { @MainActor in
             var request = URLRequest(url: Self.latestAPI, timeoutInterval: 15)
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
+            let answer = try? await URLSession.shared.data(for: request)
+            // The user started an install from the notice meanwhile: leave its status alone.
+            guard status == .checking else { return }
+            guard let (data, response) = answer,
                   (response as? HTTPURLResponse)?.statusCode == 200,
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let tag = json["tag_name"] as? String else {

@@ -91,7 +91,7 @@ With ad-hoc signing, macOS may ask for the permissions again after every rebuild
 - `.build/debug/Groundbar --snapshot <folder>` saves PNGs of the bar and its panels, then quits. `GROUNDBAR_DEMO=1` swaps in sample apps and files, `GROUNDBAR_SNAPSHOT_STEPS=bar,start` limits the steps.
 - `scripts/demo-gif.swift` builds the README demo GIF from those renders.
 - `scripts/social-preview.swift` renders the repository's social preview image; `scripts/app-icon.swift` renders the app icon (then build `Resources/AppIcon.icns` with `sips` and `iconutil`).
-- macOS APIs used: NSWorkspace, Accessibility, ScreenCaptureKit, Spotlight (NSMetadataQuery), CoreAudio, IOKit, Carbon (global hotkeys) and ServiceManagement, plus two private CoreGraphics calls that count windows on other Spaces (`Spaces.swift`).
+- macOS APIs used: NSWorkspace, Accessibility, ScreenCaptureKit, Spotlight (NSMetadataQuery), CoreAudio, IOKit, Carbon (global hotkeys) and ServiceManagement, plus two private CoreGraphics calls that count windows on other Spaces (`Spaces.swift`) and a private login call that locks the screen (`StartMenuView.swift`).
 
 ## License
 

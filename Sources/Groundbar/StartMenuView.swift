@@ -314,8 +314,17 @@ enum Power {
         NSAppleScript(source: "tell application \"System Events\" to \(command)")?.executeAndReturnError(&error)
     }
 
+    /// Locks at once, like ⌃⌘Q. Turning the display off is not enough: macOS may ask for the password
+    /// only minutes later. macOS has no public call for it, so this is a private one; without it the
+    /// display just turns off.
     static func lock() {
         TaskbarController.shared.flyouts.close()
+        if let login = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY),
+           let symbol = dlsym(login, "SACLockScreenImmediate") {
+            let status = unsafeBitCast(symbol, to: (@convention(c) () -> Int32).self)()
+            if status == 0 { return }
+            Log.write("lock screen failed: \(status)")
+        }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
         p.arguments = ["displaysleepnow"]

@@ -64,9 +64,9 @@ enum SettingsWindow {
         w.appearance = c.model.theme.appearance
         w.center()
         window = w
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak tabs] _ in
             MainActor.assumeIsolated {
-                UserDefaults.standard.set(tabs.selectedTabViewItemIndex, forKey: tabKey)
+                if let tabs { UserDefaults.standard.set(tabs.selectedTabViewItemIndex, forKey: tabKey) }
                 SettingsWindow.window = nil
             }
         }
@@ -231,6 +231,7 @@ private struct PermissionSettings: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .onAppear { permissions.start() }
         .onDisappear { permissions.stop() }
     }
 
@@ -260,7 +261,7 @@ private struct AboutSettings: View {
                     updateStatus
                     Spacer()
                     Button("Check Now") { updater.check() }
-                        .disabled(updater.status == .checking)
+                        .disabled(updater.status == .checking || updater.status == .installing)
                 }
             }
             Section("Groundbar") {

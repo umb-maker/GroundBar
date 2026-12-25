@@ -90,7 +90,7 @@ Con la firma ad-hoc, macOS può richiedere i permessi dopo ogni ricompilazione. 
 
 - `.build/debug/Groundbar --snapshot <cartella>` salva in PNG la barra e i pannelli, poi esce. `GROUNDBAR_DEMO=1` usa app e file d'esempio, `GROUNDBAR_SNAPSHOT_STEPS=bar,start` limita i passaggi.
 - `scripts/demo-gif.swift` crea la GIF dimostrativa del README da quelle immagini.
-- API di macOS usate: NSWorkspace, Accessibility, ScreenCaptureKit, Spotlight (NSMetadataQuery), CoreAudio, IOKit, Carbon per le scorciatoie globali, ServiceManagement, più due chiamate private di CoreGraphics che contano le finestre sulle altre scrivanie (`Spaces.swift`).
+- API di macOS usate: NSWorkspace, Accessibility, ScreenCaptureKit, Spotlight (NSMetadataQuery), CoreAudio, IOKit, Carbon per le scorciatoie globali, ServiceManagement, più due chiamate private di CoreGraphics che contano le finestre sulle altre scrivanie (`Spaces.swift`) e una chiamata privata di login che blocca lo schermo (`StartMenuView.swift`).
 
 ## Licenza
 

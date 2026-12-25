@@ -16,11 +16,14 @@ final class WindowEvents {
         self.onEvent = onEvent
     }
 
-    /// Observes exactly these processes: new ones are added, ended ones dropped.
-    func watch(_ pids: [pid_t]) {
-        let wanted = Set(pids)
-        for pid in observers.keys where !wanted.contains(pid) { stop(pid) }
-        for pid in wanted where observers[pid] == nil { start(pid) }
+    /// Observes these processes and drops the others. An app that isn't in `answering` yet (still starting,
+    /// or hung) is not asked, so it can't stall the bar: the next call tries again.
+    /// Returns whether new ones were added.
+    func watch(_ pids: [pid_t], answering: Set<pid_t>) -> Bool {
+        for pid in observers.keys where !pids.contains(pid) { stop(pid) }
+        let before = observers.count
+        for pid in answering where observers[pid] == nil { start(pid) }
+        return observers.count > before
     }
 
     private static let notifications = [
@@ -38,10 +41,12 @@ final class WindowEvents {
         }
         guard AXObserverCreate(pid, callback, &observer) == .success, let observer else { return }
         let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.25)
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         // Registered on the app, these arrive for all its windows; a window closing also moves the focus.
-        for name in Self.notifications { AXObserverAddNotification(observer, app, name as CFString, refcon) }
+        for name in Self.notifications {
+            // No answer: keep nothing, so that the next `watch` registers again.
+            guard AXObserverAddNotification(observer, app, name as CFString, refcon) != .cannotComplete else { return }
+        }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode)
         observers[pid] = observer
     }

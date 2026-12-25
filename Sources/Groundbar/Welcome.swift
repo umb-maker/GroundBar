@@ -27,7 +27,12 @@ final class PermissionState: ObservableObject {
 
     var allGranted: Bool { accessibility && screenRecording }
 
-    init() {
+    init() { start() }
+
+    /// Also called when the Permissions tab comes back into view.
+    func start() {
+        guard timer?.isValid != true else { return }
+        refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
             // Gone with its window: stop, or the timer would keep waking the app for nothing.
             guard let self else { timer.invalidate(); return }

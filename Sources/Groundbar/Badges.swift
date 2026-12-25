@@ -8,7 +8,6 @@ enum DockBadges {
     nonisolated static func read() -> [String: String] {
         guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return [:] }
         let app = AXUIElementCreateApplication(dock.processIdentifier)
-        AXUIElementSetMessagingTimeout(app, 0.25)
         let lists = children(of: app).filter { WindowService.string($0, kAXRoleAttribute) == kAXListRole as String }
         var badges: [String: String] = [:]
         for item in lists.flatMap(children(of:)) {

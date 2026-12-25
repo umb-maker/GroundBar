@@ -9,6 +9,7 @@ struct AppWindow: Identifiable {
     let scWindow: SCWindow?
     let document: URL?         // file shown in the window (AXDocument), when the app exposes it
     let minimized: Bool
+    var element: AXUIElement? = nil  // the window itself: titles and frames change while the list is open
 
     /// File name for document windows, the window title otherwise.
     var displayName: String { document?.lastPathComponent ?? title }
@@ -29,12 +30,15 @@ struct WindowScan: Sendable {
 enum WindowScanner {
     private static let queue = DispatchQueue(label: "app.groundbar.window-scan", qos: .utility)
 
+    /// Apps that don't answer are left out of the results.
     /// Also reads the Dock badges, which change without any notification.
     static func scan(_ pids: [pid_t], completion: @escaping @MainActor ([pid_t: WindowScan], [String: String]) -> Void) {
         queue.async {
             var results: [pid_t: WindowScan] = [:]
             let elsewhere = OtherSpaces.windows()
-            for pid in pids { results[pid] = WindowService.scan(pid: pid, elsewhere: elsewhere[pid] ?? []) }
+            for pid in pids {
+                if let scan = WindowService.scan(pid: pid, elsewhere: elsewhere[pid] ?? []) { results[pid] = scan }
+            }
             let badges = DockBadges.read()
             DispatchQueue.main.async { MainActor.assumeIsolated { completion(results, badges) } }
         }
@@ -50,12 +54,12 @@ enum WindowService {
     nonisolated(unsafe) private static var awakened = Set<pid_t>()
     nonisolated private static let awakenedLock = NSLock()
 
-    nonisolated static func axWindows(pid: pid_t) -> [AXUIElement] {
+    /// The app's windows, or nil when it doesn't answer (busy, hung or still starting): that is not "none".
+    nonisolated static func axWindows(pid: pid_t) -> [AXUIElement]? {
         let app = AXUIElementCreateApplication(pid)
-        // Never let a hung app block a scan for the default 6 s.
-        AXUIElementSetMessagingTimeout(app, 0.25)
         var value: CFTypeRef?
         var error = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value)
+        guard error != .cannotComplete else { return nil }
         let empty = error != .success || (value as? [AXUIElement])?.isEmpty != false
         if empty, awakenedLock.withLock({ awakened.insert(pid).inserted }) {
             // Some apps (e.g. Microsoft Office) only build their accessibility tree once an assistive client asks for it.
@@ -63,18 +67,28 @@ enum WindowService {
             AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
             error = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value)
         }
+        guard error != .cannotComplete else { return nil }
         guard error == .success, let windows = value as? [AXUIElement] else { return [] }
         // Real document windows are AXStandardWindow; some apps (Microsoft Word) report minimised
         // documents as AXDialog, so a minimised window always counts.
-        return windows.filter {
-            string($0, kAXSubroleAttribute) == kAXStandardWindowSubrole as String || bool($0, kAXMinimizedAttribute) == true
+        var result: [AXUIElement] = [], typed: [AXUIElement] = []
+        for window in windows {
+            var subrole: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &subrole) != .cannotComplete else { return nil }
+            if subrole != nil { typed.append(window) }
+            if subrole as? String == kAXStandardWindowSubrole || bool(window, kAXMinimizedAttribute) == true { result.append(window) }
         }
+        // While an app is hidden all its windows report as AXDialog: count every one, but not Finder's
+        // desktop, which has no subrole.
+        if result.count < typed.count, bool(app, kAXHiddenAttribute) == true { return typed }
+        return result
     }
 
     /// Window state of one app: how many windows (minimised included), on which displays, showing which files.
+    /// Nil when the app doesn't answer.
     /// Runs on `WindowScanner`'s background queue: Accessibility calls wait on the other app.
-    nonisolated static func scan(pid: pid_t, elsewhere: [CGRect]) -> WindowScan {
-        let windows = axWindows(pid: pid)
+    nonisolated static func scan(pid: pid_t, elsewhere: [CGRect]) -> WindowScan? {
+        guard let windows = axWindows(pid: pid) else { return nil }
         return WindowScan(
             windowCount: windows.count,
             elsewhere: elsewhere.count,
@@ -107,21 +121,24 @@ enum WindowService {
         return CGRect(origin: point, size: size)
     }
 
-    private static func match(_ window: AppWindow, pid: pid_t) -> AXUIElement? {
-        let candidates = axWindows(pid: pid)
-        func close(_ a: CGRect, _ b: CGRect) -> Bool { abs(a.minX - b.minX) < 4 && abs(a.minY - b.minY) < 4 && abs(a.width - b.width) < 4 }
-        return candidates.first { string($0, kAXTitleAttribute) == window.title && frame($0).map { close($0, window.frame) } == true }
-            ?? candidates.first { string($0, kAXTitleAttribute) == window.title }
-            ?? candidates.first { frame($0).map { close($0, window.frame) } == true }
-    }
-
     // MARK: Actions
 
     /// Brings an app to the front, restoring a minimised window or asking it to reopen one if it has none.
     static func activate(_ app: NSRunningApplication) {
-        guard AXIsProcessTrusted() else { reopen(app); return }
-        let windows = axWindows(pid: app.processIdentifier)
-        if windows.isEmpty { reopen(app); return }
+        // Read before showing a hidden app again: for a moment after, its windows can't be told apart.
+        let answer = AXIsProcessTrusted() ? axWindows(pid: app.processIdentifier) : []
+        if app.isHidden { app.unhide() }
+        guard let windows = answer else {
+            // Asking a busy app to reopen could make it open a new, empty window.
+            setFrontmost(app)
+            return
+        }
+        if windows.isEmpty {
+            // Accessibility misses windows on another Space, such as a full-screen one: only an app with none
+            // there either is asked to reopen, because that can make it open a new, empty window.
+            if OtherSpaces.windows()[app.processIdentifier] != nil { setFrontmost(app) } else { reopen(app) }
+            return
+        }
         if windows.allSatisfy({ bool($0, kAXMinimizedAttribute) == true }), let first = windows.first {
             AXUIElementSetAttributeValue(first, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
             AXUIElementPerformAction(first, kAXRaiseAction as CFString)
@@ -131,7 +148,7 @@ enum WindowService {
 
     static func focus(_ window: AppWindow, of app: NSRunningApplication) {
         if app.isHidden { app.unhide() }
-        if let el = match(window, pid: app.processIdentifier) {
+        if let el = window.element {
             AXUIElementSetAttributeValue(el, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
             AXUIElementSetAttributeValue(el, kAXMainAttribute as CFString, kCFBooleanTrue)
             AXUIElementPerformAction(el, kAXRaiseAction as CFString)
@@ -140,7 +157,7 @@ enum WindowService {
     }
 
     static func close(_ window: AppWindow, of app: NSRunningApplication) {
-        guard let el = match(window, pid: app.processIdentifier),
+        guard let el = window.element,
               let button = attribute(el, kAXCloseButtonAttribute) else { return }
         AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
     }
@@ -162,8 +179,9 @@ enum WindowService {
     /// open document); ScreenCaptureKit windows are matched to them for thumbnails.
     static func windows(of app: NSRunningApplication) async -> [AppWindow] {
         let pid = app.processIdentifier
-        let ax = axWindows(pid: pid).map { el in
-            (title: string(el, kAXTitleAttribute) ?? "",
+        let ax = (axWindows(pid: pid) ?? []).map { el in
+            (element: el,
+             title: string(el, kAXTitleAttribute) ?? "",
              frame: frame(el) ?? .zero,
              document: string(el, kAXDocumentAttribute).flatMap { URL(string: $0) },
              minimized: bool(el, kAXMinimizedAttribute) ?? false)
@@ -191,7 +209,7 @@ enum WindowService {
             let match = index.map { unused.remove(at: $0) }
             let title = w.title.isEmpty ? (w.document?.lastPathComponent ?? app.localizedName ?? "") : w.title
             return AppWindow(id: match.map { "sc\($0.windowID)" } ?? "ax\(i)", title: title, frame: w.frame,
-                             scWindow: match, document: w.document, minimized: w.minimized)
+                             scWindow: match, document: w.document, minimized: w.minimized, element: w.element)
         }
     }
 
