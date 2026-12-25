@@ -46,7 +46,10 @@ final class AppCatalog: ObservableObject {
     func reload() {
         Task.detached(priority: .utility) {
             let list = Self.scan()
-            await MainActor.run { self.apps = list }
+            await MainActor.run {
+                self.icons = [:]  // an updated app may have a new icon
+                self.apps = list
+            }
         }
     }
 

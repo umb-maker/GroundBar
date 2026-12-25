@@ -5,8 +5,6 @@ import ScreenCaptureKit
 struct AppWindow: Identifiable {
     let id: String
     let title: String
-    let frame: CGRect          // global, top-left origin (CG/AX coordinates)
-    let scWindow: SCWindow?
     let document: URL?         // file shown in the window (AXDocument), when the app exposes it
     let minimized: Bool
     var element: AXUIElement? = nil  // the window itself: titles and frames change while the list is open
@@ -175,54 +173,25 @@ enum WindowService {
 
     // MARK: Enumeration
 
-    /// The app's real windows. Accessibility is the source of truth (it includes minimised windows and the
-    /// open document); ScreenCaptureKit windows are matched to them for thumbnails.
+    /// The app's windows. Accessibility is the source of truth (it includes minimised windows and the open
+    /// document); ScreenCaptureKit fills in when it shows none, for windows on another Space.
     static func windows(of app: NSRunningApplication) async -> [AppWindow] {
         let pid = app.processIdentifier
-        let ax = (axWindows(pid: pid) ?? []).map { el in
-            (element: el,
-             title: string(el, kAXTitleAttribute) ?? "",
-             frame: frame(el) ?? .zero,
-             document: string(el, kAXDocumentAttribute).flatMap { URL(string: $0) },
-             minimized: bool(el, kAXMinimizedAttribute) ?? false)
-        }
-
-        var captured: [SCWindow] = []
-        if CGPreflightScreenCaptureAccess(),
-           let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false) {
-            captured = content.windows.filter {
-                $0.owningApplication?.processID == pid && $0.windowLayer == 0 && $0.frame.width >= 80 && $0.frame.height >= 60
+        let ax = axWindows(pid: pid) ?? []
+        if !ax.isEmpty {
+            return ax.enumerated().map { i, el in
+                let title = string(el, kAXTitleAttribute) ?? ""
+                let document = string(el, kAXDocumentAttribute).flatMap { URL(string: $0) }
+                return AppWindow(id: "ax\(i)", title: title.isEmpty ? (document?.lastPathComponent ?? app.localizedName ?? "") : title,
+                                 document: document, minimized: bool(el, kAXMinimizedAttribute) ?? false, element: el)
             }
         }
-
-        if ax.isEmpty {
-            return captured.compactMap { w in
-                guard let title = w.title, !title.isEmpty else { return nil }
-                return AppWindow(id: "sc\(w.windowID)", title: title, frame: w.frame, scWindow: w, document: nil, minimized: !w.isOnScreen)
-            }
+        guard CGPreflightScreenCaptureAccess(),
+              let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false) else { return [] }
+        return content.windows.compactMap { w in
+            guard w.owningApplication?.processID == pid, w.windowLayer == 0, w.frame.width >= 80, w.frame.height >= 60,
+                  let title = w.title, !title.isEmpty else { return nil }
+            return AppWindow(id: "sc\(w.windowID)", title: title, document: nil, minimized: !w.isOnScreen)
         }
-
-        var unused = captured
-        return ax.enumerated().map { i, w in
-            let index = unused.firstIndex { $0.title == w.title && abs($0.frame.minX - w.frame.minX) < 4 && abs($0.frame.minY - w.frame.minY) < 4 }
-                ?? unused.firstIndex { $0.title == w.title }
-            let match = index.map { unused.remove(at: $0) }
-            let title = w.title.isEmpty ? (w.document?.lastPathComponent ?? app.localizedName ?? "") : w.title
-            return AppWindow(id: match.map { "sc\($0.windowID)" } ?? "ax\(i)", title: title, frame: w.frame,
-                             scWindow: match, document: w.document, minimized: w.minimized, element: w.element)
-        }
-    }
-
-
-    static func thumbnail(_ window: SCWindow, maxSize: CGSize) async -> NSImage? {
-        let filter = SCContentFilter(desktopIndependentWindow: window)
-        let cfg = SCStreamConfiguration()
-        let scale = min(maxSize.width / window.frame.width, maxSize.height / window.frame.height) * 2
-        cfg.width = max(1, Int(window.frame.width * scale))
-        cfg.height = max(1, Int(window.frame.height * scale))
-        cfg.showsCursor = false
-        cfg.ignoreShadowsSingleWindow = true
-        guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg) else { return nil }
-        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
     }
 }

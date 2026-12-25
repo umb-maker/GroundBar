@@ -71,8 +71,7 @@ extension TaskbarController {
         let names = ["Quarterly report.docx", "Budget 2026.xlsx", "Signed contract.pdf", "Meeting minutes.docx",
                      "October invoices.xlsx", "User manual.pdf", "Customer letter.docx"]
         let docs = names.enumerated().map { i, n in
-            AppWindow(id: "demo\(i)", title: n, frame: .zero, scWindow: nil,
-                      document: URL(fileURLWithPath: "/tmp/\(n)"), minimized: i == 3)
+            AppWindow(id: "demo\(i)", title: n, document: URL(fileURLWithPath: "/tmp/\(n)"), minimized: i == 3)
         }
         let icon = NSWorkspace.shared.icon(forFile: "/System/Applications/TextEdit.app")
         previews.model.loadStatic(docs, name: "Microsoft Word", icon: icon)

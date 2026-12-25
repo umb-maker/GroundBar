@@ -50,7 +50,8 @@ struct QuickSettingsView: View {
                     Image(systemName: "gearshape").frame(width: 30, height: 30)
                 }
                 .buttonStyle(FluentButtonStyle())
-                .help("System Settings")
+                .barTooltip(L("System Settings"), atPointer: true)
+                .accessibilityLabel("System Settings")
             }
             .foregroundStyle(f.text)
             .padding(.horizontal, 16)

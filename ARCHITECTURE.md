@@ -42,7 +42,7 @@ system status reads and network requests run off the main thread and report back
 
 ## Proving a refactor changed nothing
 
-There is no test target (XCTest and Swift Testing need Xcode). Demo mode (`GROUNDBAR_DEMO=1`) uses fixed
+`swift test` (needs Xcode) covers only version comparison and release links. For the rest, demo mode (`GROUNDBAR_DEMO=1`) uses fixed
 apps, files, prices and dates, and `--snapshot` ignores the mouse and the front app, so the pictures are
 the same on every run. Before and after a refactor:
 

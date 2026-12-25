@@ -23,6 +23,8 @@ final class CryptoTicker: ObservableObject {
     @Published private(set) var updated: Date?
     @Published private(set) var failed = false
     @Published private(set) var history: [Range: [Double]] = [:]
+    /// Ranges whose last request got no answer.
+    @Published private(set) var chartFailed: Set<Range> = []
 
     /// Currency of the prices: "eur" or "usd" (Settings).
     @Published var currency: String = CryptoTicker.storedCurrency {
@@ -125,10 +127,12 @@ final class CryptoTicker: ObservableObject {
     /// Loads the chart for a range (cached for the session, refreshed on every open of the flyout).
     func load(_ range: Range) {
         guard !Demo.active else { return }
+        chartFailed.remove(range)
         Task { @MainActor in
             let cur = currency
             let points = await Self.prices(days: range.rawValue, currency: cur)
-            if !points.isEmpty, cur == currency { history[range] = points }
+            guard cur == currency else { return }
+            if points.isEmpty { chartFailed.insert(range) } else { history[range] = points }
         }
     }
 
@@ -269,10 +273,14 @@ struct CryptoFlyout: View {
             ZStack {
                 if points.count > 1 {
                     Sparkline(points: points, color: color, lineWidth: 2)
+                } else if ticker.chartFailed.contains(range) {
+                    Text("Chart unavailable. Click the time range to try again.")
+                        .font(.system(size: 11)).foregroundStyle(f.secondary)
                 } else {
                     ProgressView().controlSize(.small)
                 }
             }
+            .frame(maxWidth: .infinity)
             .frame(height: 150)
 
             HStack {
@@ -290,7 +298,8 @@ struct CryptoFlyout: View {
                 Spacer()
                 Button("Open on CoinGecko") {
                     TaskbarController.shared.flyouts.close()
-                    TaskbarController.openSettings("https://www.coingecko.com/it/monete/bitcoin")
+                    let italian = Bundle.main.preferredLocalizations.first == "it"
+                    TaskbarController.openSettings("https://www.coingecko.com/" + (italian ? "it/monete/bitcoin" : "en/coins/bitcoin"))
                 }
                 .foregroundStyle(f.accent)
                 .buttonStyle(.link).font(.system(size: 11))

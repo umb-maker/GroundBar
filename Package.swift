@@ -16,6 +16,7 @@ let package = Package(
                 .linkedFramework("AudioToolbox"),
                 .linkedFramework("Network"),
             ]
-        )
+        ),
+        .testTarget(name: "GroundbarTests", dependencies: ["Groundbar"]),
     ]
 )

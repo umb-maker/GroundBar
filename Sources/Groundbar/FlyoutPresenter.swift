@@ -73,6 +73,8 @@ final class FlyoutPresenter {
     }
 
     func close() {
+        // Esc closes a flyout with the pointer still on a button.
+        if panel != nil { TaskbarController.shared.tooltip.hide() }
         if let m = outsideClickMonitor { NSEvent.removeMonitor(m) }
         if let m = keyMonitor { NSEvent.removeMonitor(m) }
         outsideClickMonitor = nil

@@ -2,28 +2,23 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Windows of the hovered app: thumbnails for a few windows, a compact list of documents for many.
+/// Windows of the hovered app, as a compact list.
 @MainActor
 final class PreviewModel: ObservableObject {
     struct Card: Identifiable {
         let window: AppWindow
         let icon: NSImage
-        var image: NSImage?
         var id: String { window.id }
     }
 
     @Published private(set) var cards: [Card] = []
     @Published private(set) var windows = 0
-    @Published private(set) var loading = false
     @Published private(set) var needsPermission = false
     @Published private(set) var name = ""
     @Published private(set) var icon = NSImage()
     private(set) var app: NSRunningApplication?
     private var token = 0
 
-    static let thumb = CGSize(width: 210, height: 130)
-    /// Above this many windows the picker switches from thumbnails to the vertical list (0 = always the list).
-    static let maxThumbnails = 0
     static let maxWindows = 20
     static let rowHeight: CGFloat = 40
     static let listWidth: CGFloat = 360
@@ -33,16 +28,11 @@ final class PreviewModel: ObservableObject {
         NSWorkspace.shared.icon(for: UTType(filenameExtension: url.pathExtension) ?? .data)
     }
 
-    var listMode: Bool { cards.count > Self.maxThumbnails }
-
     var panelSize: CGSize {
         if cards.isEmpty && needsPermission { return CGSize(width: 300, height: 96) }
         if cards.isEmpty { return CGSize(width: max(140, CGFloat(name.count) * 7.5 + 56), height: 40) }
-        if listMode {
-            let rows = CGFloat(min(cards.count, 10))
-            return CGSize(width: Self.listWidth, height: 44 + rows * Self.rowHeight + 10)
-        }
-        return CGSize(width: CGFloat(cards.count) * (Self.thumb.width + 24) + 4, height: Self.thumb.height + 60)
+        let rows = CGFloat(min(cards.count, 10))
+        return CGSize(width: Self.listWidth, height: 44 + rows * Self.rowHeight + 10)
     }
 
     func load(app: NSRunningApplication, name: String, icon: NSImage) {
@@ -54,23 +44,14 @@ final class PreviewModel: ObservableObject {
         self.icon = icon
         cards = []
         windows = 0
-        loading = true
         needsPermission = !AXIsProcessTrusted()
         Task { @MainActor in
             let list = await WindowService.windows(of: app)
             guard t == token else { return }
-            loading = false
             cards = list.prefix(Self.maxWindows).map { w in
-                Card(window: w, icon: w.document.map(Self.fileIcon) ?? icon, image: nil)
+                Card(window: w, icon: w.document.map(Self.fileIcon) ?? icon)
             }
             windows = cards.count
-            guard !listMode else { return }
-            for (i, card) in cards.enumerated() {
-                guard let sc = card.window.scWindow, !card.window.minimized else { continue }
-                let image = await WindowService.thumbnail(sc, maxSize: Self.thumb)
-                guard t == token, cards.indices.contains(i) else { return }
-                cards[i].image = image
-            }
         }
     }
 
@@ -79,7 +60,7 @@ final class PreviewModel: ObservableObject {
         clear()
         self.name = name
         self.icon = icon
-        cards = list.map { w in Card(window: w, icon: w.document.map(Self.fileIcon) ?? icon, image: nil) }
+        cards = list.map { w in Card(window: w, icon: w.document.map(Self.fileIcon) ?? icon) }
         windows = cards.count
     }
 
@@ -101,7 +82,6 @@ final class PreviewModel: ObservableObject {
         app = nil
         cards = []
         windows = 0
-        loading = false
     }
 }
 
@@ -129,14 +109,14 @@ struct PreviewView: View {
                 .foregroundStyle(f.text)
                 .padding(12)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            } else             if model.cards.isEmpty {
+            } else if model.cards.isEmpty {
                 HStack(spacing: 8) {
                     Image(nsImage: model.icon).resizable().frame(width: 16, height: 16)
                     Text(model.name).font(.system(size: 12)).foregroundStyle(f.text).lineLimit(1)
                 }
                 .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if model.listMode {
+            } else {
                 VStack(spacing: 0) {
                     HStack(spacing: 8) {
                         Image(nsImage: model.icon).resizable().frame(width: 18, height: 18)
@@ -155,12 +135,6 @@ struct PreviewView: View {
                     }
                 }
                 .padding(.bottom, 6)
-            } else {
-                HStack(spacing: 8) {
-                    ForEach(model.cards) { card in PreviewCard(card: card, model: model) }
-                }
-                .padding(6)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .flyoutChrome()
@@ -183,12 +157,12 @@ private struct CloseButton: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .opacity(visible ? 1 : 0)
-        .help("Close window")
+        .barTooltip(L("Close window"), atPointer: true)
         .accessibilityLabel("Close window")
     }
 }
 
-/// One document in list mode.
+/// One window in the list.
 private struct PreviewRow: View {
     let card: PreviewModel.Card
     let model: PreviewModel
@@ -215,46 +189,6 @@ private struct PreviewRow: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { model.focus(card) }
-        .help(card.window.document?.path ?? card.window.title)
-    }
-}
-
-/// One window in thumbnail mode.
-private struct PreviewCard: View {
-    let card: PreviewModel.Card
-    let model: PreviewModel
-    @Local private var hovering = false
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let f = Fluent(scheme)
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(nsImage: card.icon).resizable().frame(width: 16, height: 16)
-                Text(card.window.displayName).font(.system(size: 12)).foregroundStyle(f.text)
-                    .lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 0)
-                CloseButton(visible: hovering) { model.close(card) }
-            }
-            ZStack {
-                if let image = card.image {
-                    Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
-                } else {
-                    VStack(spacing: 6) {
-                        Image(nsImage: card.icon).resizable().frame(width: 48, height: 48).opacity(0.85)
-                        if card.window.minimized {
-                            Text("Minimized").font(.system(size: 10)).foregroundStyle(f.secondary)
-                        }
-                    }
-                }
-            }
-            .frame(width: PreviewModel.thumb.width, height: PreviewModel.thumb.height)
-        }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 6).fill(hovering ? f.hover : Color.clear))
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .onTapGesture { model.focus(card) }
-        .help(card.window.document?.path ?? card.window.title)
+        .barTooltip(card.window.document?.path ?? card.window.title, atPointer: true)
     }
 }

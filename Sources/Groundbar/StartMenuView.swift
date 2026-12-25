@@ -169,7 +169,7 @@ struct StartMenuView: View {
             }
         }
         .buttonStyle(FluentButtonStyle(selected: selected))
-        .help(entry.url.path)
+        .barTooltip(entry.url.path, atPointer: true)
         .contextMenu {
             Button("Open") { open(.file(entry)) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
@@ -260,7 +260,7 @@ struct StartMenuView: View {
                 Image(systemName: "gearshape").font(.system(size: 15)).foregroundStyle(f.text).frame(width: 36, height: 36)
             }
             .buttonStyle(FluentButtonStyle())
-            .help("Settings")
+            .barTooltip(L("Settings"), atPointer: true)
             .accessibilityLabel("Settings")
             Menu {
                 Button("Lock Screen") { Power.lock() }
@@ -275,7 +275,7 @@ struct StartMenuView: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .frame(width: 36, height: 36)
-            .help("Power")
+            .barTooltip(L("Power"), atPointer: true)
             .accessibilityLabel("Power")
         }
         .padding(.horizontal, 48)

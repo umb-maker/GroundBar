@@ -66,6 +66,8 @@ final class PreviewPresenter {
         hideTimer?.invalidate()
         show(app: app, item: item, anchor: anchor)
         sticky = true
+        // Another app's list may still be open, with its own monitor.
+        if let m = clickMonitor { NSEvent.removeMonitor(m) }
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated { self?.hide() }
         }

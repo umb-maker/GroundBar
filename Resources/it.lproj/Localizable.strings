@@ -70,13 +70,13 @@
 "30 days" = "30 giorni";
 "1 year" = "1 anno";
 "Unavailable" = "Non disponibile";
+"Chart unavailable. Click the time range to try again." = "Grafico non disponibile. Clicca il periodo per riprovare.";
 "Bitcoin – 24-hour trend (source: CoinGecko)" = "Bitcoin – andamento 24 ore (fonte: CoinGecko)";
 "Updated at %@ · CoinGecko" = "Aggiornato alle %@ · CoinGecko";
 "Open on CoinGecko" = "Apri su CoinGecko";
 
 /* Screenshots */
 "Screenshot saved and copied to the clipboard" = "Screenshot salvato e copiato negli appunti";
-"Click to open the screenshot" = "Clic per aprire lo screenshot";
 /* Used in the file name: "Screenshot 2026-11-02 at 18.05.12.png" */
 "at" = "alle";
 
